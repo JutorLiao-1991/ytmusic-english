@@ -10,3 +10,7 @@
 - 設定裡可選填 YouTube Data API 金鑰（比對更準）與 Gemini 金鑰（中文解釋與整首翻譯），金鑰只存在自己的瀏覽器
 
 純前端網頁，以 GitHub Pages 發佈，可加到 iPhone 主畫面使用。
+
+## 字典資料
+
+中文意思來自開源的英漢字典 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT 授權），已轉成台灣繁體用語、只保留約 4.8 萬個常用字，放在 `dict/` 依首字母分檔，查字時才下載。

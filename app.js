@@ -532,6 +532,33 @@ async function dictLookup(w) {
   }
   return null;
 }
+/* 離線英漢字典（ECDICT，已轉成台灣繁體、依首字母分檔，用到才下載） */
+const shardCache = {};
+function shard(ch) {
+  const k = /[a-z]/.test(ch) ? ch : '_';
+  if (!shardCache[k]) shardCache[k] = fetch('dict/' + k + '.json?v=1').then((r) => { if (!r.ok) throw 0; return r.json(); }).catch(() => { delete shardCache[k]; return null; });
+  return shardCache[k];
+}
+const firstCh = (w) => (w.replace(/^'+/, '')[0] || '_');
+async function ecEntry(x) {
+  const sh = await shard(firstCh(x)); if (!sh) return null;
+  const e = sh.e[x]; if (e) return { own: Array.isArray(e) ? e[0] : e, lemma: Array.isArray(e) ? e[1] : null };
+  if (sh.f[x]) return { own: null, lemma: sh.f[x] };
+  return null;
+}
+async function ecLookup(w) {
+  for (const x of candidates(w)) {
+    const hit = await ecEntry(x); if (!hit) continue;
+    let lemmaZh = null;
+    if (hit.lemma) { const le = await ecEntry(hit.lemma); lemmaZh = le && le.own; }
+    let own = hit.own;
+    if (own && (own.startsWith('[') || /的(過去式|過去分詞|現在分詞|複數|第三人稱)/.test(own)) && lemmaZh) own = null;
+    return { word: x, own, lemma: hit.lemma, lemmaZh };
+  }
+  return null;
+}
+const ecHTML = (t) => esc(t).replace(/\n/g, '<br>');
+
 async function zhLookup(w, line, song) {
   const k = 'zh2:' + w + '|' + line; const c = store.get(k, null); if (c) return c;
   const out = await gemini(`你是給台灣學生的英文老師，熟悉流行歌詞裡的俚語、黑話與雙關。
@@ -558,22 +585,25 @@ async function openWord(w, li, el) {
   st.pick = { w, li, line };
   const card = $('#wordCard'); card.hidden = false;
   card.innerHTML = `<div class="hd"><div class="hw"><b>${esc(w)}</b><span>查詢中…</span></div><button class="icon" data-act="close" aria-label="關閉">✕</button></div>`;
-  const [d, z] = await Promise.all([dictLookup(w), settings().gmKey ? zhLookup(w, line, st.song).catch(() => null) : Promise.resolve(null)]);
+  const [d, z, ec] = await Promise.all([dictLookup(w), settings().gmKey ? zhLookup(w, line, st.song).catch(() => null) : Promise.resolve(null), ecLookup(w)]);
   if (!st.pick || st.pick.w !== w) return;
-  const head = (z && z.lemma) || (d && d.head) || w;
+  const ecText = ec ? (ec.lemmaZh || ec.own || '') : '';
+  const head = (z && z.lemma) || (ec && ec.lemma) || (d && d.head) || w;
   const phon = (d && d.phon) || (z && z.ipa) || '';
-  st.pick.data = { head, phon, audio: d && d.audio, zh: z && z.zh, inLine: z && z.inLine, special: !!(z && z.special), note: z && z.note, phrase: z && z.phrase, lineZh: z && z.lineZh, def: d && d.senses && d.senses[0] ? `${d.senses[0].pos} ${d.senses[0].def}` : '' };
+  st.pick.data = { head, phon, audio: d && d.audio, zh: ecText || (z && z.zh) || '', inLine: z && z.inLine, special: !!(z && z.special), note: z && z.note, phrase: z && z.phrase, lineZh: z && z.lineZh, def: d && d.senses && d.senses[0] ? `${d.senses[0].pos} ${d.senses[0].def}` : '' };
   const inBook = !!wb()[norm(head)] || !!wb()[w];
   card.innerHTML = `
     <div class="hd"><div class="hw"><b>${esc(head)}</b>${phon ? `<span>${esc(phon)}</span>` : ''}${head !== w ? `<span>（歌詞中：${esc(w)}）</span>` : ''}</div>
       <div class="row" style="flex:none"><button class="icon" data-act="say" aria-label="播放發音">${ICON_SPK}</button><button class="icon" data-act="close" aria-label="關閉"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
     ${z && z.special ? `<div class="special"><span class="tag">歌詞特殊用法</span><p class="zh"><b>${esc(z.phrase || head)}</b>＝${esc(z.inLine)}</p>${z.note ? `<p class="ctx">${esc(z.note)}</p>` : ''}</div>` : ''}
-    ${z && z.zh ? `<p class="${z.special ? 'ctx' : 'zh'}">${z.special ? '課本意思：' : ''}${esc(z.zh)}</p>` : ''}
+    ${ec && ec.lemmaZh ? `<div class="ec"><span class="tag">原形 ${esc(ec.lemma)}</span><p class="zh">${ecHTML(ec.lemmaZh)}</p>${ec.own ? `<p class="ctx">${esc(w)} 本身：${ecHTML(ec.own)}</p>` : ''}</div>` : ''}
+    ${ec && !ec.lemmaZh && ec.own ? `<div class="ec"><p class="${z && z.special ? 'ctx' : 'zh'}">${z && z.special ? '課本意思：' : ''}${ecHTML(ec.own)}</p></div>` : ''}
+    ${!ec && z && z.zh ? `<p class="${z.special ? 'ctx' : 'zh'}">${z.special ? '課本意思：' : ''}${esc(z.zh)}</p>` : ''}
     ${z && z.inLine && !z.special ? `<p class="ctx">本句用法：${z.phrase ? esc(z.phrase) + '＝' : ''}${esc(z.inLine)}</p>` : ''}
     ${z && z.lineZh ? `<p class="ctx">整句：${esc(z.lineZh)}</p>` : ''}
-    ${!z && d ? `<ol>${d.senses.map((s) => `<li><i>${esc(s.pos)}</i> ${esc(s.def)}</li>`).join('')}</ol>` : ''}
-    ${!z && !d ? '<p class="ctx">字典裡找不到這個字（可能是縮寫或口語）。</p>' : ''}
-    ${!settings().gmKey ? '<p class="ctx">到設定填入 Gemini 金鑰，就會顯示中文解釋。</p>' : ''}
+    ${!z && !ec && d ? `<ol>${d.senses.map((s) => `<li><i>${esc(s.pos)}</i> ${esc(s.def)}</li>`).join('')}</ol>` : ''}
+    ${!z && !d && !ec ? '<p class="ctx">字典裡找不到這個字（可能是縮寫或口語）。</p>' : ''}
+    ${!settings().gmKey ? '<p class="ctx">字典只列出課本意思。到設定填入 Gemini 金鑰，會再判斷這句裡真正的意思（俚語、黑話）。</p>' : ''}
     <div class="row"><button class="btn pri" data-act="add" ${inBook ? 'disabled' : ''}>${inBook ? '已在單字本' : '加入單字本'}</button><button class="btn ghost" data-act="known">已經會了</button></div>`;
 }
 $('#wordCard').addEventListener('click', (e) => {
@@ -611,7 +641,7 @@ function renderWb() {
       <button class="btn pri" data-wb="start" ${due.length ? '' : 'disabled'}>開始複習</button></div>
     ${list.map((x) => `<div class="wi"><div class="h"><b>${esc(x.w)}</b><span class="row" style="flex:none"><button class="mini" data-wb="say" data-k="${esc(norm(x.w))}" aria-label="播放 ${esc(x.w)} 發音">發音</button><button class="mini" data-wb="del" data-k="${esc(norm(x.w))}">刪除</button></span></div>
       ${x.special ? `<span><span class="tag">歌詞用法</span> ${esc(x.phrase || x.w)}＝${esc(x.inLine)}</span>` : ''}
-      ${x.zh ? `<span>${esc(x.zh)}</span>` : x.def ? `<small>${esc(x.def)}</small>` : ''}
+      ${x.zh ? `<span>${esc(x.zh.split('\n').slice(0, 2).join('；'))}</span>` : x.def ? `<small>${esc(x.def)}</small>` : ''}
       <small>「${esc(x.line)}」 · ${esc(x.song)}</small></div>`).join('')}</div>`;
 }
 function renderReview() {
@@ -620,7 +650,7 @@ function renderReview() {
   const blank = esc(x.line).replace(new RegExp(`\\b${x.form.replace(/[^A-Za-z']/g, '')}\\b`, 'i'), '＿＿＿');
   pane.innerHTML = `<div class="flash"><small class="note">${review.i + 1}／${review.list.length}</small>
     <div class="big">${esc(x.w)}</div><p class="msg">「${review.show ? esc(x.line) : blank}」</p>
-    ${review.show ? `${x.special ? `<p class="msg"><span class="tag">歌詞用法</span> ${esc(x.phrase || x.w)}＝${esc(x.inLine)}</p>` : ''}<p class="msg">${esc(x.zh || x.def)}</p>${x.lineZh ? `<p class="note">${esc(x.lineZh)}</p>` : ''}
+    ${review.show ? `${x.special ? `<p class="msg"><span class="tag">歌詞用法</span> ${esc(x.phrase || x.w)}＝${esc(x.inLine)}</p>` : ''}<p class="msg">${esc((x.zh || x.def || '').split('\n').slice(0, 3).join('；'))}</p>${x.lineZh ? `<p class="note">${esc(x.lineZh)}</p>` : ''}
       <div class="row"><button class="btn" data-wb="no">忘了</button><button class="btn pri" data-wb="yes">記得</button></div>`
     : `<div class="row"><button class="btn" data-wb="say" data-k="${esc(norm(x.w))}">聽發音</button><button class="btn pri" data-wb="flip">看答案</button></div>`}
     <button class="btn ghost" data-wb="stop">結束複習</button></div>`;
