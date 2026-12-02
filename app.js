@@ -491,7 +491,7 @@ async function translateSong(s) {
   const ly = st.ly; if (!ly || ly.none) return;
   try {
     const lines = ly.lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n');
-    const arr = await gemini(`把下面英文歌詞逐行翻成自然的台灣正體中文，給學英文的學生看。只回傳 JSON 字串陣列，長度必須是 ${ly.lines.length}，順序對應每一行。\n\n${lines}`);
+    const arr = await gemini(`把下面英文歌詞逐行翻成自然的台灣正體中文，給學英文的學生看。俚語、黑話、雙關要照歌詞真正的意思翻（例如 pot 指大麻就翻大麻），不要照字面直譯。只回傳 JSON 字串陣列，長度必須是 ${ly.lines.length}，順序對應每一行。\n\n${lines}`);
     if (Array.isArray(arr) && st.song === s) { st.tr = arr.map(String); store.set('tr:' + s.vid, st.tr); highlight(true); }
   } catch (e) { console.warn(e); }
 }
@@ -532,9 +532,16 @@ async function dictLookup(w) {
   }
   return null;
 }
-async function zhLookup(w, line) {
-  const k = 'zh:' + w + '|' + line; const c = store.get(k, null); if (c) return c;
-  const out = await gemini(`你是給台灣高中生的英文老師。單字「${w}」出現在歌詞：「${line}」。用台灣正體中文回 JSON：{"lemma":"原形","ipa":"美式音標","zh":"常見詞性與中文意思，例如：名 回音；動 回響","inLine":"這個字在這句歌詞裡的意思","lineZh":"整句中文翻譯"}`);
+async function zhLookup(w, line, song) {
+  const k = 'zh2:' + w + '|' + line; const c = store.get(k, null); if (c) return c;
+  const out = await gemini(`你是給台灣學生的英文老師，熟悉流行歌詞裡的俚語、黑話與雙關。
+歌曲：${song.track}（${song.artist || '歌手不明'}）
+歌詞這一句：「${line}」
+學生點的字：「${w}」
+
+請判斷這個字在這一句裡真正的意思。歌詞常用課本以外的意思，例如 pot 在課本是「鍋子」，在歌詞裡常指「大麻」；fire 可能是「很讚」；ride 可能指「車子」。如果這個字屬於片語或慣用語（例如 hit me up、pull up），以整個片語來解釋。
+用台灣正體中文，只回傳 JSON：
+{"lemma":"原形","ipa":"美式音標","zh":"課本常見詞性與中文意思，例如：名 鍋子；壺","inLine":"這個字在這句的意思（簡短）","special":true或false（這句的意思是否不同於課本常見意思，例如俚語、黑話、比喻、雙關）,"note":"special 為 true 時，說明這個用法的由來或語氣（一句話）；否則空字串","phrase":"所屬片語，沒有就空字串","lineZh":"整句自然的中文翻譯"}`);
   store.set(k, out); return out;
 }
 function speak(word, audio) {
@@ -551,17 +558,19 @@ async function openWord(w, li, el) {
   st.pick = { w, li, line };
   const card = $('#wordCard'); card.hidden = false;
   card.innerHTML = `<div class="hd"><div class="hw"><b>${esc(w)}</b><span>查詢中…</span></div><button class="icon" data-act="close" aria-label="關閉">✕</button></div>`;
-  const [d, z] = await Promise.all([dictLookup(w), settings().gmKey ? zhLookup(w, line).catch(() => null) : Promise.resolve(null)]);
+  const [d, z] = await Promise.all([dictLookup(w), settings().gmKey ? zhLookup(w, line, st.song).catch(() => null) : Promise.resolve(null)]);
   if (!st.pick || st.pick.w !== w) return;
   const head = (z && z.lemma) || (d && d.head) || w;
   const phon = (d && d.phon) || (z && z.ipa) || '';
-  st.pick.data = { head, phon, audio: d && d.audio, zh: z && z.zh, inLine: z && z.inLine, lineZh: z && z.lineZh, def: d && d.senses && d.senses[0] ? `${d.senses[0].pos} ${d.senses[0].def}` : '' };
+  st.pick.data = { head, phon, audio: d && d.audio, zh: z && z.zh, inLine: z && z.inLine, special: !!(z && z.special), note: z && z.note, phrase: z && z.phrase, lineZh: z && z.lineZh, def: d && d.senses && d.senses[0] ? `${d.senses[0].pos} ${d.senses[0].def}` : '' };
   const inBook = !!wb()[norm(head)] || !!wb()[w];
   card.innerHTML = `
     <div class="hd"><div class="hw"><b>${esc(head)}</b>${phon ? `<span>${esc(phon)}</span>` : ''}${head !== w ? `<span>（歌詞中：${esc(w)}）</span>` : ''}</div>
       <div class="row" style="flex:none"><button class="icon" data-act="say" aria-label="播放發音">${ICON_SPK}</button><button class="icon" data-act="close" aria-label="關閉"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
-    ${z && z.zh ? `<p class="zh">${esc(z.zh)}</p>` : ''}
-    ${z && z.inLine ? `<p class="ctx">本句用法：${esc(z.inLine)}</p>` : ''}
+    ${z && z.special ? `<div class="special"><span class="tag">歌詞特殊用法</span><p class="zh"><b>${esc(z.phrase || head)}</b>＝${esc(z.inLine)}</p>${z.note ? `<p class="ctx">${esc(z.note)}</p>` : ''}</div>` : ''}
+    ${z && z.zh ? `<p class="${z.special ? 'ctx' : 'zh'}">${z.special ? '課本意思：' : ''}${esc(z.zh)}</p>` : ''}
+    ${z && z.inLine && !z.special ? `<p class="ctx">本句用法：${z.phrase ? esc(z.phrase) + '＝' : ''}${esc(z.inLine)}</p>` : ''}
+    ${z && z.lineZh ? `<p class="ctx">整句：${esc(z.lineZh)}</p>` : ''}
     ${!z && d ? `<ol>${d.senses.map((s) => `<li><i>${esc(s.pos)}</i> ${esc(s.def)}</li>`).join('')}</ol>` : ''}
     ${!z && !d ? '<p class="ctx">字典裡找不到這個字（可能是縮寫或口語）。</p>' : ''}
     ${!settings().gmKey ? '<p class="ctx">到設定填入 Gemini 金鑰，就會顯示中文解釋。</p>' : ''}
@@ -574,7 +583,7 @@ $('#wordCard').addEventListener('click', (e) => {
   if (a === 'say') speak(d.head || p.w, d.audio);
   if (a === 'add') {
     const book = wb(); const key = norm(d.head || p.w);
-    book[key] = { w: d.head || p.w, form: p.w, phon: d.phon || '', zh: d.zh || '', def: d.def || '', line: p.line, lineZh: d.lineZh || '', song: st.song.track, vid: st.song.vid, t: st.ly.lines[p.li].t, at: Date.now(), due: Date.now(), iv: 0 };
+    book[key] = { w: d.head || p.w, form: p.w, phon: d.phon || '', zh: d.zh || '', inLine: d.inLine || '', special: d.special, note: d.note || '', phrase: d.phrase || '', def: d.def || '', line: p.line, lineZh: d.lineZh || '', song: st.song.track, vid: st.song.vid, t: st.ly.lines[p.li].t, at: Date.now(), due: Date.now(), iv: 0 };
     setWb(book); toast('已加入單字本'); closeCard(); refreshSaved();
   }
   if (a === 'known') {
@@ -601,6 +610,7 @@ function renderWb() {
     <div class="card"><b>今天要複習 ${due.length} 個</b><p class="note">共 ${list.length} 個單字。記得的字會隔越久才出現。</p>
       <button class="btn pri" data-wb="start" ${due.length ? '' : 'disabled'}>開始複習</button></div>
     ${list.map((x) => `<div class="wi"><div class="h"><b>${esc(x.w)}</b><span class="row" style="flex:none"><button class="mini" data-wb="say" data-k="${esc(norm(x.w))}" aria-label="播放 ${esc(x.w)} 發音">發音</button><button class="mini" data-wb="del" data-k="${esc(norm(x.w))}">刪除</button></span></div>
+      ${x.special ? `<span><span class="tag">歌詞用法</span> ${esc(x.phrase || x.w)}＝${esc(x.inLine)}</span>` : ''}
       ${x.zh ? `<span>${esc(x.zh)}</span>` : x.def ? `<small>${esc(x.def)}</small>` : ''}
       <small>「${esc(x.line)}」 · ${esc(x.song)}</small></div>`).join('')}</div>`;
 }
@@ -610,7 +620,7 @@ function renderReview() {
   const blank = esc(x.line).replace(new RegExp(`\\b${x.form.replace(/[^A-Za-z']/g, '')}\\b`, 'i'), '＿＿＿');
   pane.innerHTML = `<div class="flash"><small class="note">${review.i + 1}／${review.list.length}</small>
     <div class="big">${esc(x.w)}</div><p class="msg">「${review.show ? esc(x.line) : blank}」</p>
-    ${review.show ? `<p class="msg">${esc(x.zh || x.def)}</p>${x.lineZh ? `<p class="note">${esc(x.lineZh)}</p>` : ''}
+    ${review.show ? `${x.special ? `<p class="msg"><span class="tag">歌詞用法</span> ${esc(x.phrase || x.w)}＝${esc(x.inLine)}</p>` : ''}<p class="msg">${esc(x.zh || x.def)}</p>${x.lineZh ? `<p class="note">${esc(x.lineZh)}</p>` : ''}
       <div class="row"><button class="btn" data-wb="no">忘了</button><button class="btn pri" data-wb="yes">記得</button></div>`
     : `<div class="row"><button class="btn" data-wb="say" data-k="${esc(norm(x.w))}">聽發音</button><button class="btn pri" data-wb="flip">看答案</button></div>`}
     <button class="btn ghost" data-wb="stop">結束複習</button></div>`;
