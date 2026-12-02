@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1014">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="英文歌">
+<title>英文歌學習</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+
+<!-- 首頁：匯入播放清單 -->
+<section id="home" class="view">
+  <div class="top">
+    <h1>英文歌學習</h1>
+    <button class="icon" id="openSettings" aria-label="設定"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></button>
+  </div>
+  <form class="card" id="importForm">
+    <div class="field">
+      <label for="plInput">YouTube Music 播放清單連結</label>
+      <input id="plInput" type="url" inputmode="url" autocomplete="off" placeholder="https://music.youtube.com/playlist?list=…">
+    </div>
+    <div class="row">
+      <button type="button" class="btn" id="pasteBtn">從剪貼簿貼上</button>
+      <button type="submit" class="btn pri" id="importBtn">匯入</button>
+    </div>
+    <p class="msg" id="importMsg" aria-live="polite"></p>
+    <p class="note" id="modeNote"></p>
+  </form>
+  <ul class="list" id="plList"></ul>
+</section>
+
+<!-- 歌單 -->
+<section id="songs" class="view" hidden>
+  <div class="top">
+    <button class="icon" data-back="home" aria-label="回到首頁"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <div class="mid"><small>播放清單</small><b id="plTitle"></b></div>
+    <button class="icon" id="plMore" aria-label="播放清單選項"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+  </div>
+  <ul class="list" id="songList"></ul>
+</section>
+
+<!-- 播放 -->
+<section id="player" class="view" hidden>
+  <div class="top">
+    <button class="icon" data-back="songs" aria-label="回到歌單"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <div class="mid"><small id="npPl"></small><b id="npIdx"></b></div>
+    <button class="icon" id="songMore" aria-label="更多選項"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+  </div>
+  <div class="yt"><div id="yt"></div></div>
+  <div class="info">
+    <div class="t"><b id="npTitle"></b><small id="npArtist"></small></div>
+    <span class="chip off" id="lyChip">尋找歌詞…</span>
+  </div>
+  <div class="tabs" role="tablist" aria-label="學習模式">
+    <button role="tab" aria-selected="true" data-tab="lyr">歌詞</button>
+    <button role="tab" aria-selected="false" data-tab="wb" id="wbTab">單字本</button>
+    <button role="tab" aria-selected="false" data-tab="cz">聽寫填空</button>
+  </div>
+  <div class="stage">
+    <div class="pane" id="paneLyr"><div id="lyr"></div></div>
+    <div class="pane" id="paneWb" hidden></div>
+    <div class="pane" id="paneCz" hidden></div>
+    <div class="sheet" id="wordCard" hidden></div>
+  </div>
+  <div class="ctrl">
+    <input type="range" class="bar" id="seek" min="0" max="1000" value="0" aria-label="播放進度">
+    <div class="times"><span id="tCur">0:00</span><span class="lp" id="tLoop"></span><span id="tDur">0:00</span></div>
+    <div class="btns">
+      <button class="sq" id="speedBtn" aria-label="播放速度">1×</button>
+      <button class="rd" id="prevLine" aria-label="上一句"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 20L9 12l10-8v16z"/><path d="M5 19V5"/></svg></button>
+      <button class="play" id="playBtn" aria-label="播放"></button>
+      <button class="rd" id="nextLine" aria-label="下一句"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4l10 8-10 8V4z"/><path d="M19 5v14"/></svg></button>
+      <button class="sq" id="loopBtn" aria-label="單句循環" aria-pressed="false">循環</button>
+    </div>
+  </div>
+</section>
+
+<div id="dlg" class="dlg" hidden></div>
+<div id="hiddenPlayers" style="position:fixed;left:-9999px;top:0;width:320px;height:240px" aria-hidden="true"></div>
+
+<script src="app.js?v=1"></script>
+</body>
+</html>
